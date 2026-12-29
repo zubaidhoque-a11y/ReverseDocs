@@ -92,10 +92,10 @@ cp backend/.env.example backend/.env
 ```
 
 ```env
-PORT=5000
+PORT=5001
 NODE_ENV=development
 MONGODB_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
+JWT_SECRET=replace_with_a_secure_secret
 GROQ_API_KEY=your_groq_api_key
 CLIENT_URL=http://localhost:5173
 ```
@@ -107,7 +107,7 @@ cp frontend/.env.example frontend/.env
 ```
 
 ```env
-VITE_API_URL=http://localhost:5000/api
+VITE_API_URL=http://localhost:5001/api
 ```
 
 ## Startup Commands
@@ -140,8 +140,8 @@ npm run preview
 ## Local Development URLs
 
 - **Frontend:** `http://localhost:5173`
-- **Backend API:** `http://localhost:5000`
-- **Health Check:** `http://localhost:5000/api/health`
+- **Backend API:** `http://localhost:5001`
+- **Health Check:** `http://localhost:5001/api/health`
 
 ## Current Implementation Status
 
@@ -150,4 +150,3 @@ npm run preview
 - Basic Express server with CORS, JSON parsing, centralized error handling, not-found handler, MongoDB connection helper (`config/db.js`), and `GET /api/health` endpoint is implemented.
 - Basic React + Vite + Tailwind CSS + React Router + Axios placeholder homepage is implemented.
 - Authentication, database models, guide management, reader sessions, analytics, and AI integration are **not** implemented yet and are planned for later phases.
-# ReverseDocs
