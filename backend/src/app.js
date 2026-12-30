@@ -40,7 +40,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/guides', guideRoutes);
 app.use('/api/sessions', sessionRoutes);
 app.use('/api/events', eventRoutes);
-app.use("/api/guides", analyticsRoutes);
+app.use("/api/analytics", analyticsRoutes);
 app.use("/api/guides", suggestionRoutes);
 
 // 404 middleware

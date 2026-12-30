@@ -1,9 +1,27 @@
+const mongoose = require('mongoose');
 const Session = require('../models/session.model');
 const Guide = require('../models/guide.model');
+const {
+    createReaderSessionToken,
+    verifyReaderSessionToken
+} = require('../utils/readerSessionToken');
+
+function isObjectId(value) {
+    return typeof value === 'string' &&
+        /^[a-f\d]{24}$/i.test(value) &&
+        mongoose.Types.ObjectId.isValid(value);
+}
 
 // Create a new session
 async function createSession(req, res) {
     try {
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Request body must be a JSON object.'
+            });
+        }
+
         const { guideId } = req.body;
         if (!guideId) {
             return res.status(400).json({
@@ -11,6 +29,14 @@ async function createSession(req, res) {
                 message: 'guideId is required to create a session.'
             });
         }
+
+        if (!isObjectId(guideId)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid guideId format.'
+            });
+        }
+
         // Check if the guide exists
         const guide = await Guide.findById(guideId);
         if(!guide){
@@ -20,15 +46,17 @@ async function createSession(req, res) {
             });
         }
 
-        const session = await Session.create({ 
+        const session = await Session.create({
             guideId: guide._id,
             version: guide.version,
         });
+        const sessionToken = createReaderSessionToken(session._id);
 
         return res.status(201).json({
             success: true,
             message: 'Session created successfully.',
-            session
+            session,
+            sessionToken
         });
     }
     catch (error) {
@@ -43,6 +71,20 @@ async function createSession(req, res) {
 async function completeSession(req, res) {
     try {
         const { id } = req.params;
+        if (!isObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid session ID format.'
+            });
+        }
+
+        if (!verifyReaderSessionToken(id, req.get('x-session-token'))) {
+            return res.status(401).json({
+                success: false,
+                message: 'A valid session token is required.'
+            });
+        }
+
         const session = await Session.findById(id);
         if (!session) {
             return res.status(404).json({
@@ -51,7 +93,7 @@ async function completeSession(req, res) {
             });
         }
         if (session.completedAt) {
-            return res.status(400).json({
+            return res.status(409).json({
                 success: false,
                 message: 'Session is already completed.'
             });

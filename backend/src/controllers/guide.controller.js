@@ -1,17 +1,19 @@
+
 const Guide = require('../models/guide.model');
 
 function generateSlug(title) {
-            return title
-                .toLowerCase()
-                .trim()
-                .replace(/[^a-z0-9]+/g, '-')
-                .replace(/^-|-$/g, '');
-        }
+    return title
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+}
 
 async function createGuide(req, res) {
     try {
         const { title, steps } = req.body;
 
+        // Validate title
         if (!title || typeof title !== 'string' || !title.trim()) {
             return res.status(400).json({
                 success: false,
@@ -19,6 +21,7 @@ async function createGuide(req, res) {
             });
         }
 
+        // Validate steps array
         if (!Array.isArray(steps) || steps.length === 0) {
             return res.status(400).json({
                 success: false,
@@ -26,12 +29,13 @@ async function createGuide(req, res) {
             });
         }
 
+        // Validate individual steps
         const isValidSteps = steps.every((step) => {
             return (
-                step.title &&
+                step &&
+                typeof step === 'object' &&
                 typeof step.title === 'string' &&
                 step.title.trim() &&
-                step.body &&
                 typeof step.body === 'string' &&
                 step.body.trim() &&
                 Number.isInteger(step.order) &&
@@ -46,9 +50,26 @@ async function createGuide(req, res) {
             });
         }
 
+        // Check for duplicate step orders
+        const orders = steps.map((step) => step.order);
+
+        if (new Set(orders).size !== orders.length) {
+            return res.status(400).json({
+                success: false,
+                message: 'Step orders must be unique'
+            });
+        }
 
         const slug = generateSlug(title);
 
+        if (!slug) {
+            return res.status(400).json({
+                success: false,
+                message: 'Title must contain atleast one valid character'
+            });
+        }
+
+        // Check whether slug already exists
         const existingGuide = await Guide.findOne({ slug });
 
         if (existingGuide) {
@@ -58,6 +79,7 @@ async function createGuide(req, res) {
             });
         }
 
+        // Create guide
         const guide = await Guide.create({
             ownerId: req.user._id,
             title: title.trim(),
@@ -65,25 +87,23 @@ async function createGuide(req, res) {
             steps
         });
 
-        res.status(201).json({
+        return res.status(201).json({
             success: true,
             message: 'Guide created successfully',
             guide
         });
 
-        if (error.code === 11000) {
-            return res.status(409).json({
-            success: false,
-            message: 'A guide with this slug already exists'
-        });
-    }
-
-
-
     } catch (error) {
         console.error('Error creating guide:', error);
 
-        res.status(500).json({
+        if (error.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: 'A guide with this slug already exists'
+            });
+        }
+
+        return res.status(500).json({
             success: false,
             message: 'Internal server error'
         });
@@ -94,6 +114,13 @@ async function getGuideBySlug(req, res) {
     try {
         const { slug } = req.params;
 
+        if (!slug || typeof slug !== 'string') {
+            return res.status(400).json({
+                success: false,
+                message: 'A valid guide slug is required'
+            });
+        }
+
         const guide = await Guide.findOne({ slug });
 
         if (!guide) {
@@ -103,17 +130,28 @@ async function getGuideBySlug(req, res) {
             });
         }
 
-        res.status(200).json({
+        const readerGuide = {
+            title: guide.title,
+            slug: guide.slug,
+            version: guide.version,
+            steps: guide.steps.map((step) => ({
+                _id: step._id.toString(),
+                title: step.title,
+                body: step.body,
+                order: step.order
+            }))
+        };
+
+        return res.status(200).json({
             success: true,
             message: 'Guide fetched successfully',
-            guide
+            guide: readerGuide
         });
-
 
     } catch (error) {
         console.error('Error fetching guide:', error);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: 'Internal server error'
         });
@@ -124,4 +162,3 @@ module.exports = {
     createGuide,
     getGuideBySlug
 };
-
