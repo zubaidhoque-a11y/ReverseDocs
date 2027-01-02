@@ -121,6 +121,40 @@ npm run dev
 
 The frontend is served at `http://localhost:5173`; the backend listens at `http://localhost:5001` by default.
 
+## Running with Docker
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose available.
+
+### Configure the backend environment
+
+Create `backend/.env` from the existing example:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Set `MONGODB_URI` to your MongoDB Atlas connection string and `JWT_SECRET` to a private value of at least 32 characters. The existing environment names are `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `GROQ_API_KEY`, and `CLIENT_URL`. Docker Compose sets `NODE_ENV` to `production`; `GROQ_API_KEY` is optional. Do not put secret values in this README or commit `backend/.env`.
+
+### Build and start
+
+From the repository root, run:
+
+```bash
+docker compose up --build
+```
+
+Open the frontend at [http://localhost:5173](http://localhost:5173). The backend health check is available at [http://localhost:5001/api/health](http://localhost:5001/api/health).
+
+Stop the services from the repository root with:
+
+```bash
+docker compose down
+```
+
+MongoDB Atlas remains the external database; it is not containerized by Docker Compose.
+
 ## API health check
 
 The implemented health endpoint is:
