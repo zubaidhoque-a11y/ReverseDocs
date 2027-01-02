@@ -35,6 +35,53 @@ function sanitizeAISuggestion(suggestion) {
     return { reason, newBody };
 }
 
+async function getSuggestions(req, res) {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid guide ID format'
+            });
+        }
+
+        const guide = await Guide.findById(id);
+        if (!guide) {
+            return res.status(404).json({
+                success: false,
+                message: 'Guide not found'
+            });
+        }
+
+        if (guide.ownerId.toString() !== req.user._id.toString()) {
+            return res.status(403).json({
+                success: false,
+                message: 'You are not authorized to view suggestions for this guide'
+            });
+        }
+
+        const suggestions = await Suggestion.find({ guideId: guide._id })
+            .select('_id guideId stepId baseVersion newBody reason status')
+            .sort({ _id: -1 })
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Suggestions fetched successfully',
+            suggestions
+        });
+    } catch (error) {
+        const errorName = error instanceof Error ? error.name : 'UnknownError';
+        console.error(`Error fetching suggestions (${errorName}).`);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Internal server error'
+        });
+    }
+}
+
 // Generate AI suggestion
 async function createSuggestion(req, res) {
     try {
@@ -301,6 +348,7 @@ async function updateSuggestion(req, res) {
 }
 
 module.exports = {
+    getSuggestions,
     createSuggestion,
     updateSuggestion
 };

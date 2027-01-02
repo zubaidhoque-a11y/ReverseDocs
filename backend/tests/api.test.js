@@ -116,6 +116,7 @@ describe('guides API', () => {
         const response = await request(app).get(`/api/guides/${created.body.guide.slug}`);
         expect(response.status).toBe(200);
         expect(Object.keys(response.body.guide).sort()).toEqual([
+            '_id',
             'slug',
             'steps',
             'title',
@@ -145,9 +146,129 @@ describe('guides API', () => {
         expect(denied.status).toBe(403);
         expect(generateStepSuggestions).not.toHaveBeenCalled();
     });
+
+    test('updates an owned guide, preserving step IDs and saving its previous version', async () => {
+        const owner = await registerUser('edit-owner', 'edit-owner@example.com');
+        const otherUser = await registerUser('edit-other', 'edit-other@example.com');
+        const created = await createGuide(owner.token, 'Guide before edit');
+        const guide = created.body.guide;
+
+        const denied = await request(app)
+            .put(`/api/guides/${guide._id}`)
+            .set('Authorization', `Bearer ${otherUser.token}`)
+            .send({ title: 'Unauthorized title', steps });
+        expect(denied.status).toBe(403);
+
+        const updated = await request(app)
+            .put(`/api/guides/${guide._id}`)
+            .set('Authorization', `Bearer ${owner.token}`)
+            .send({
+                title: 'Updated guide title',
+                steps: [
+                    { _id: guide.steps[1]._id, title: 'Reordered second', body: 'Updated body.', order: 1 },
+                    { _id: guide.steps[0]._id, title: 'Edited first', body: 'Updated instructions.', order: 2 },
+                    { title: 'New step', body: 'New instructions.', order: 3 }
+                ]
+            });
+
+        expect(updated.status).toBe(200);
+        expect(updated.body.guide).toMatchObject({
+            title: 'Updated guide title',
+            version: 2
+        });
+        expect(updated.body.guide.steps).toHaveLength(3);
+        expect(updated.body.guide.steps.map((step) => step.order)).toEqual([1, 2, 3]);
+        expect(updated.body.guide.steps[0]._id).toBe(guide.steps[1]._id);
+
+        const removed = await request(app)
+            .put(`/api/guides/${guide._id}`)
+            .set('Authorization', `Bearer ${owner.token}`)
+            .send({
+                title: 'Updated guide title',
+                steps: [
+                    { _id: updated.body.guide.steps[1]._id, title: 'Only remaining step', body: 'Kept instructions.', order: 1 }
+                ]
+            });
+        expect(removed.status).toBe(200);
+        expect(removed.body.guide.version).toBe(3);
+        expect(removed.body.guide.steps).toHaveLength(1);
+        expect(removed.body.guide.steps[0]._id).toBe(updated.body.guide.steps[1]._id);
+        expect(removed.body.guide.steps[0].order).toBe(1);
+
+        const saved = await Guide.findById(guide._id);
+        expect(saved.versions).toHaveLength(2);
+        expect(saved.versions[0].version).toBe(1);
+        expect(saved.versions[0].steps.map((step) => step.body)).toEqual(
+            steps.map((step) => step.body)
+        );
+        expect(saved.versions[1].version).toBe(2);
+        expect(saved.versions[1].steps).toHaveLength(3);
+    });
+
+    test('rejects invalid update IDs, missing guides, and invalid step data', async () => {
+        const { token } = await registerUser('edit-validation', 'edit-validation@example.com');
+        const invalidId = await request(app)
+            .put('/api/guides/not-an-object-id')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ title: 'Valid title', steps });
+        expect(invalidId.status).toBe(400);
+
+        const missing = await request(app)
+            .put('/api/guides/507f1f77bcf86cd799439011')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ title: 'Valid title', steps });
+        expect(missing.status).toBe(404);
+
+        const created = await createGuide(token, 'Guide with invalid edits');
+        const invalidSteps = await request(app)
+            .put(`/api/guides/${created.body.guide._id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                title: 'Valid title',
+                steps: [
+                    { title: 'Duplicate one', body: 'Body.', order: 1 },
+                    { title: 'Duplicate two', body: 'Body.', order: 1 }
+                ]
+            });
+        expect(invalidSteps.status).toBe(400);
+
+        const emptySteps = await request(app)
+            .put(`/api/guides/${created.body.guide._id}`)
+            .set('Authorization', `Bearer ${token}`)
+            .send({ title: 'Valid title', steps: [] });
+        expect(emptySteps.status).toBe(400);
+        expect((await Guide.findById(created.body.guide._id)).version).toBe(1);
+    });
 });
 
 describe('anonymous reader session and event APIs', () => {
+    const createSessionForGuide = async (username) => {
+        const { token } = await registerUser(
+            username,
+            `${username}@example.com`
+        );
+        const guideResponse = await createGuide(token, `${username} guide`);
+        const guide = guideResponse.body.guide;
+        const readerResponse = await createReaderSession(guide._id);
+
+        return {
+            guide,
+            session: readerResponse.body.session,
+            sessionToken: readerResponse.body.sessionToken
+        };
+    };
+
+    const recordStepEvent = (sessionId, stepId, type, sessionToken) =>
+        request(app)
+            .post('/api/events')
+            .set('x-session-token', sessionToken)
+            .send({ sessionId, stepId, type });
+
+    const completeReaderSession = (sessionId, sessionToken) =>
+        request(app)
+            .patch(`/api/sessions/${sessionId}/complete`)
+            .set('x-session-token', sessionToken);
+
     test('creates an anonymous session and requires its token for completion', async () => {
         const { token } = await registerUser('session-author', 'session@example.com');
         const guide = await createGuide(token);
@@ -171,12 +292,98 @@ describe('anonymous reader session and event APIs', () => {
             .patch(`/api/sessions/${created.body.session._id}/complete`)
             .set('x-session-token', 'invalid');
         expect(invalidToken.status).toBe(401);
+    });
 
-        const completed = await request(app)
-            .patch(`/api/sessions/${created.body.session._id}/complete`)
-            .set('x-session-token', created.body.sessionToken);
-        expect(completed.status).toBe(200);
-        expect(completed.body.session.completedAt).toBeTruthy();
+    test('cannot complete a session when no steps are done', async () => {
+        const { session, sessionToken } = await createSessionForGuide('session-no-done');
+
+        const response = await completeReaderSession(session._id, sessionToken);
+
+        expect(response.status).toBe(409);
+        expect(response.body.message).toMatch(/every guide step/i);
+        expect((await Session.findById(session._id)).completedAt).toBeNull();
+    });
+
+    test('cannot complete a session when only some steps are done', async () => {
+        const { guide, session, sessionToken } =
+            await createSessionForGuide('session-partial-done');
+        const done = await recordStepEvent(
+            session._id,
+            guide.steps[0]._id,
+            'done',
+            sessionToken
+        );
+        expect(done.status).toBe(201);
+
+        const response = await completeReaderSession(session._id, sessionToken);
+
+        expect(response.status).toBe(409);
+        expect(response.body.message).toMatch(/every guide step/i);
+        expect((await Session.findById(session._id)).completedAt).toBeNull();
+    });
+
+    test('a stuck event does not count as a completed step', async () => {
+        const { guide, session, sessionToken } =
+            await createSessionForGuide('session-stuck-step');
+        await recordStepEvent(
+            session._id,
+            guide.steps[0]._id,
+            'done',
+            sessionToken
+        );
+        const stuck = await recordStepEvent(
+            session._id,
+            guide.steps[1]._id,
+            'stuck',
+            sessionToken
+        );
+        expect(stuck.status).toBe(201);
+
+        const response = await completeReaderSession(session._id, sessionToken);
+
+        expect(response.status).toBe(409);
+        expect(response.body.message).toMatch(/every guide step/i);
+        expect((await Session.findById(session._id)).completedAt).toBeNull();
+    });
+
+    test('completes a session when every guide step has a done event', async () => {
+        const { guide, session, sessionToken } =
+            await createSessionForGuide('session-all-done');
+        for (const step of guide.steps) {
+            const event = await recordStepEvent(
+                session._id,
+                step._id,
+                'done',
+                sessionToken
+            );
+            expect(event.status).toBe(201);
+        }
+
+        const response = await completeReaderSession(session._id, sessionToken);
+
+        expect(response.status).toBe(200);
+        expect(response.body.session.completedAt).toBeTruthy();
+    });
+
+    test('rejects completing an already-completed session', async () => {
+        const { guide, session, sessionToken } =
+            await createSessionForGuide('session-already-done');
+        for (const step of guide.steps) {
+            await recordStepEvent(session._id, step._id, 'done', sessionToken);
+        }
+
+        const firstCompletion = await completeReaderSession(
+            session._id,
+            sessionToken
+        );
+        expect(firstCompletion.status).toBe(200);
+
+        const secondCompletion = await completeReaderSession(
+            session._id,
+            sessionToken
+        );
+        expect(secondCompletion.status).toBe(409);
+        expect(secondCompletion.body.message).toMatch(/already completed/i);
     });
 
     test('accepts valid events, rejects invalid inputs and blocks completed sessions', async () => {
@@ -226,9 +433,11 @@ describe('anonymous reader session and event APIs', () => {
         expect(validEvent.status).toBe(201);
         expect(await Event.countDocuments({ sessionId: session._id })).toBe(1);
 
-        const completed = await request(app)
-            .patch(`/api/sessions/${session._id}/complete`)
-            .set('x-session-token', sessionToken);
+        for (const step of guide.steps) {
+            await recordStepEvent(session._id, step._id, 'done', sessionToken);
+        }
+
+        const completed = await completeReaderSession(session._id, sessionToken);
         expect(completed.status).toBe(200);
 
         const eventAfterCompletion = await request(app)
@@ -361,6 +570,95 @@ describe('suggestions API', () => {
         expect(response.status).toBe(201);
         return response.body.suggestion;
     }
+
+    test('retrieves only a guide owner\'s suggestions with selected fields, newest first', async () => {
+        const { token } = await registerUser('suggest-list-owner', 'suggest-list@example.com');
+        const guideResponse = await createGuide(token, 'Suggestion listing guide');
+        const guide = guideResponse.body.guide;
+        const olderSuggestion = await createSuggestion(token, guide);
+        const newerSuggestion = await createSuggestion(token, guide);
+        const otherGuideResponse = await createGuide(token, 'Other suggestion listing guide');
+        await createSuggestion(token, otherGuideResponse.body.guide);
+
+        const response = await request(app)
+            .get(`/api/guides/${guide._id}/suggestions`)
+            .set('Authorization', `Bearer ${token}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({
+            success: true,
+            message: 'Suggestions fetched successfully'
+        });
+        expect(response.body.suggestions.map((suggestion) => suggestion._id))
+            .toEqual([newerSuggestion._id, olderSuggestion._id]);
+        expect(Object.keys(response.body.suggestions[0]).sort()).toEqual([
+            '_id',
+            'baseVersion',
+            'guideId',
+            'newBody',
+            'reason',
+            'status',
+            'stepId'
+        ]);
+        expect(response.body.suggestions[0]).toMatchObject({
+            guideId: guide._id,
+            stepId: guide.steps[0]._id,
+            baseVersion: guide.version,
+            newBody: 'Revised step content.',
+            reason: 'Feedback points out a missing detail.',
+            status: 'pending'
+        });
+    });
+
+    test('returns an empty suggestions array when a guide has no suggestions', async () => {
+        const { token } = await registerUser('suggest-list-empty', 'suggest-empty@example.com');
+        const guideResponse = await createGuide(token, 'Empty suggestion listing guide');
+        const guide = guideResponse.body.guide;
+
+        const response = await request(app)
+            .get(`/api/guides/${guide._id}/suggestions`)
+            .set('Authorization', `Bearer ${token}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({
+            success: true,
+            message: 'Suggestions fetched successfully',
+            suggestions: []
+        });
+    });
+
+    test('prevents another user from viewing a guide’s suggestions', async () => {
+        const owner = await registerUser('suggest-list-private', 'suggest-private@example.com');
+        const otherUser = await registerUser('suggest-list-other', 'suggest-other@example.com');
+        const guideResponse = await createGuide(owner.token, 'Private suggestion guide');
+        const guide = guideResponse.body.guide;
+        await createSuggestion(owner.token, guide);
+
+        const unauthenticated = await request(app)
+            .get(`/api/guides/${guide._id}/suggestions`);
+        expect(unauthenticated.status).toBe(401);
+
+        const response = await request(app)
+            .get(`/api/guides/${guide._id}/suggestions`)
+            .set('Authorization', `Bearer ${otherUser.token}`);
+
+        expect(response.status).toBe(403);
+        expect(response.body.message).toMatch(/not authorized/i);
+    });
+
+    test('rejects invalid and missing guide IDs when retrieving suggestions', async () => {
+        const { token } = await registerUser('suggest-list-validation', 'suggest-validation@example.com');
+
+        const invalidId = await request(app)
+            .get('/api/guides/not-an-object-id/suggestions')
+            .set('Authorization', `Bearer ${token}`);
+        expect(invalidId.status).toBe(400);
+
+        const missingGuide = await request(app)
+            .get('/api/guides/507f1f77bcf86cd799439011/suggestions')
+            .set('Authorization', `Bearer ${token}`);
+        expect(missingGuide.status).toBe(404);
+    });
 
     test('generates and approves a suggestion, saving the previous guide version', async () => {
         const { token } = await registerUser('suggest-author', 'suggest@example.com');

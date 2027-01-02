@@ -1,152 +1,138 @@
 # ReverseDocs
 
-ReverseDocs is a documentation improvement platform that tracks where readers get stuck while following setup guides.
+ReverseDocs is a documentation improvement platform intended to help authors find friction in technical setup guides and improve the reader experience.
 
-## Project Objective
+## Technology stack
 
-The goal of ReverseDocs is to help documentation authors identify friction points in technical setup guides by observing where readers pause, struggle, or drop off, enabling data-driven improvements to developer documentation.
+- **Frontend:** React, Vite, React Router, Axios, Tailwind CSS, Lucide React
+- **Backend:** Node.js, Express, Mongoose, MongoDB Atlas
+- **Configuration and middleware:** dotenv, CORS, Helmet
 
-## Technology Stack
-
-### Frontend
-- React (JSX)
-- Vite
-- React Router DOM
-- Axios
-- Tailwind CSS (`@tailwindcss/vite`)
-- Lucide React
-
-### Backend
-- Node.js
-- Express.js
-- MongoDB Atlas & Mongoose
-- dotenv
-- cors
-
-## Current Folder Structure
+## Project structure
 
 ```text
 ReverseDocs/
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── assets/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   │   └── HomePage.jsx
-│   │   ├── services/
-│   │   │   └── api.js
-│   │   ├── hooks/
-│   │   ├── context/
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   ├── index.css
-│   │   └── main.jsx
-│   ├── .env.example
-│   └── package.json
 ├── backend/
-│   ├── config/
-│   │   └── db.js
-│   ├── controllers/
-│   ├── middleware/
-│   │   └── errorMiddleware.js
-│   ├── models/
-│   ├── routes/
-│   ├── services/
-│   ├── utils/
-│   ├── index.js
-│   ├── .env.example
+│   ├── src/
+│   │   ├── config/env.js
+│   │   ├── controllers/
+│   │   ├── db/db.js
+│   │   ├── middlewares/
+│   │   │   ├── errorHandler.js
+│   │   │   └── notFound.js
+│   │   ├── models/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── utils/
+│   │   ├── validators/
+│   │   └── app.js
+│   ├── server.js
+│   ├── package.json
+│   ├── package-lock.json
+│   └── .env.example
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── hooks/
+│   │   ├── pages/
+│   │   └── services/api.js
 │   └── package.json
-├── .gitignore
-└── README.md
+└── .gitignore
 ```
 
-## Prerequisites
+## Requirements
 
-- Node.js (v18 or higher recommended)
-- npm
-- A MongoDB Atlas cluster (or local MongoDB connection string)
+- Node.js 18 or newer and npm
+- A MongoDB Atlas cluster, or another MongoDB deployment reachable by the backend
 
-## Installation
+## Setup
 
-Install dependencies for both the backend and frontend separately:
+Install dependencies in each project:
 
 ```bash
-# Install backend dependencies
 cd backend
 npm install
-
-# Install frontend dependencies
 cd ../frontend
 npm install
+cd ..
 ```
 
-## Environment Variable Setup
+### Backend environment
 
-Copy the example environment files and fill in your values. Never commit `.env` files.
-
-### Backend (`backend/.env`)
+Create `backend/.env` from the tracked example if you do not already have a local environment file:
 
 ```bash
 cp backend/.env.example backend/.env
 ```
 
-```env
-PORT=5001
-NODE_ENV=development
-MONGODB_URI=your_mongodb_connection_string
-JWT_SECRET=replace_with_a_secure_secret
-GROQ_API_KEY=your_groq_api_key
-CLIENT_URL=http://localhost:5173
-```
+Set the following values in `backend/.env`:
 
-### Frontend (`frontend/.env`)
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | HTTP port; defaults to `5001` |
+| `NODE_ENV` | `development`, `test`, or `production` |
+| `MONGODB_URI` | MongoDB connection string; required |
+| `JWT_SECRET` | Secret reserved for future token use; required and at least 32 characters |
+| `GROQ_API_KEY` | Optional; reserved for future AI integration |
+| `CLIENT_URL` | Allowed frontend origin; defaults to `http://localhost:5173` |
 
-```bash
-cp frontend/.env.example frontend/.env
-```
+Do not commit `backend/.env` or expose its values. `.env.example` contains placeholders only.
+
+### MongoDB Atlas
+
+1. Create a MongoDB Atlas project and cluster.
+2. In **Database Access**, create a database user and password.
+3. In **Network Access**, allow the IP address of the machine running the backend.
+4. Choose **Connect → Drivers**, copy the connection string, and set it as `MONGODB_URI` in `backend/.env`. Replace the database-user, password, and database-name placeholders. URL-encode special characters in the username or password.
+5. Keep the connection string private. The backend requires a successful MongoDB connection before it starts listening.
+
+### Frontend environment
+
+The frontend example points to the local backend:
 
 ```env
 VITE_API_URL=http://localhost:5001/api
 ```
 
-## Startup Commands
+Optionally copy it to `frontend/.env`:
 
-### Backend
+```bash
+cp frontend/.env.example frontend/.env
+```
+
+## Run locally
+
+Start the backend from `backend/`:
 
 ```bash
 cd backend
-# Development (with nodemon)
 npm run dev
-
-# Production
-npm start
 ```
 
-### Frontend
+`server.js` is the backend entry point. It validates environment configuration, connects to MongoDB, and then starts the HTTP server. For production mode, use `npm start`.
+
+Start the frontend in a second terminal:
 
 ```bash
 cd frontend
-# Development server
 npm run dev
-
-# Production build
-npm run build
-
-# Preview production build
-npm run preview
 ```
 
-## Local Development URLs
+The frontend is served at `http://localhost:5173`; the backend listens at `http://localhost:5001` by default.
 
-- **Frontend:** `http://localhost:5173`
-- **Backend API:** `http://localhost:5001`
-- **Health Check:** `http://localhost:5001/api/health`
+## API health check
 
-## Current Implementation Status
+The implemented health endpoint is:
 
-**Phase 1 (Project Setup) only:**
-- Project scaffolding and folder structure for `frontend` and `backend` are complete.
-- Basic Express server with CORS, JSON parsing, centralized error handling, not-found handler, MongoDB connection helper (`config/db.js`), and `GET /api/health` endpoint is implemented.
-- Basic React + Vite + Tailwind CSS + React Router + Axios placeholder homepage is implemented.
-- Authentication, database models, guide management, reader sessions, analytics, and AI integration are **not** implemented yet and are planned for later phases.
+```text
+GET http://localhost:5001/api/health
+```
+
+It returns HTTP 200 when the API process is running. The server only starts after a successful MongoDB connection.
+
+## Development status
+
+The backend currently provides its modular application/server setup, MongoDB connection, security and error middleware, and health check. The frontend is a React/Vite scaffold with a placeholder homepage and API client.
+
+Authentication, guide management, analytics, reader-session tracking, and Groq AI integration are **planned, not implemented**. The `GROQ_API_KEY` is optional and is not required for startup.

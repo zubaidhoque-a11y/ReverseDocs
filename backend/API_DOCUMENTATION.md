@@ -145,6 +145,27 @@ The public response includes only the current reader-facing guide fields and ste
 
 - Errors: `400` invalid slug; `404` guide not found; `500` unexpected server failure.
 
+### `PUT /api/guides/:id`
+
+Updates a guide owned by the authenticated author. Existing step IDs can be included to preserve their identity; steps omitted from the request are removed and steps without an ID are added. The current guide version and steps are appended to version history before the update.
+
+- Authentication: JWT required.
+- Headers: `Authorization: Bearer <JWT>` and JSON content type.
+- Body:
+
+```json
+{
+  "title": "Updated guide title",
+  "steps": [
+    { "_id": "<existing-step-id>", "title": "First step", "body": "Updated instructions.", "order": 1 },
+    { "title": "New step", "body": "New instructions.", "order": 2 }
+  ]
+}
+```
+
+- Success `200`: `{ "success": true, "message": "Guide updated successfully", "guide": <updated Guide document> }`.
+- Errors: `400` invalid guide ID, title, steps, duplicate order/step ID, or step ID not belonging to the guide; `401` missing/invalid JWT; `403` guide is owned by another user; `404` guide not found; `500` unexpected server failure.
+
 ## Anonymous reader sessions
 
 ### `POST /api/sessions`
@@ -246,6 +267,16 @@ Generates an AI suggestion for one step using up to 20 most recent `stuck` feedb
 - Errors: `400` missing/invalid guide or step ID; `401` missing/invalid JWT; `403` guide not owned by caller; `404` guide or step not found; `502` Groq failure or invalid AI output; `500` unexpected server failure.
 
 Feedback and guide text are sent to Groq only after common credential/token redaction. These patterns reduce accidental disclosure but cannot detect every possible secret or fully prevent prompt injection.
+
+### `GET /api/guides/:id/suggestions`
+
+Retrieves saved suggestions for a guide owned by the authenticated author. Suggestions are ordered by descending `_id` because the suggestion schema does not define a creation timestamp.
+
+- Authentication: JWT required; caller must own the guide.
+- Headers: `Authorization: Bearer <JWT>`.
+- Body: none.
+- Success `200`: `{ "success": true, "message": "Suggestions fetched successfully", "suggestions": [{ "_id": "...", "guideId": "...", "stepId": "...", "baseVersion": 1, "newBody": "...", "reason": "...", "status": "pending" }] }`. The `suggestions` array is empty when the guide has no saved suggestions.
+- Errors: `400` invalid guide ID; `401` missing/invalid JWT; `403` guide not owned by caller; `404` guide not found; `500` unexpected server failure.
 
 ### `PATCH /api/guides/suggestion/:id`
 
