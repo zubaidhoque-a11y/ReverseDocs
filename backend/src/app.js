@@ -35,13 +35,26 @@ app.get('/api/health', (req, res) => {
     });
 });
 
+const ensureDatabaseConnection = async (req, res, next) => {
+    try {
+        await require('./db/db')();
+    } catch {
+        return res.status(503).json({
+            success: false,
+            message: 'Database connection unavailable. Please try again later.'
+        });
+    }
+
+    return next();
+};
+
 // API routes
-app.use('/api/auth', authRoutes);
-app.use('/api/guides', guideRoutes);
-app.use('/api/sessions', sessionRoutes);
-app.use('/api/events', eventRoutes);
-app.use("/api/analytics", analyticsRoutes);
-app.use("/api/guides", suggestionRoutes);
+app.use('/api/auth', ensureDatabaseConnection, authRoutes);
+app.use('/api/guides', ensureDatabaseConnection, guideRoutes);
+app.use('/api/sessions', ensureDatabaseConnection, sessionRoutes);
+app.use('/api/events', ensureDatabaseConnection, eventRoutes);
+app.use("/api/analytics", ensureDatabaseConnection, analyticsRoutes);
+app.use("/api/guides", ensureDatabaseConnection, suggestionRoutes);
 
 // 404 middleware
 app.use(notFound);
